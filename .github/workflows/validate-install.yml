@@ -1,0 +1,46 @@
+name: Validate public installation
+on:
+  push:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  install:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Anonymous clone and install for three agents
+        env:
+          DISABLE_TELEMETRY: '1'
+          DO_NOT_TRACK: '1'
+          GIT_TERMINAL_PROMPT: '0'
+        run: |
+          set -eu
+          mkdir -p "$RUNNER_TEMP/meaning-install-test"
+          cd "$RUNNER_TEMP/meaning-install-test"
+          git -c credential.helper= clone --depth 1 https://github.com/wujiz989-jpg/personal-meaning-design.git source
+          mkdir project
+          cd project
+          npx --yes skills@latest add wujiz989-jpg/personal-meaning-design --skill personal-meaning-design --agent codex claude-code cursor --copy -y
+          npx --yes skills@latest list
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          source = Path('../source')
+          roots = [p.parent for p in Path('.').rglob('SKILL.md') if p.parent.name == 'personal-meaning-design']
+          assert roots, 'No installed skill found'
+          refs = ['core-interview.md', 'deep-questions.md', 'routing.md', 'handbook.md', 'safety-quality.md', 'export.md', 'test-cases.md']
+          for root in roots:
+              assert (root / 'SKILL.md').read_bytes() == (source / 'SKILL.md').read_bytes()
+              for ref in refs:
+                  assert (root / 'references' / ref).read_bytes() == (source / 'references' / ref).read_bytes(), (root, ref)
+              for target in re.findall(r'\]\(([^)]+)\)', (root / 'SKILL.md').read_text()):
+                  assert (root / target).is_file(), target
+              print('PASS: complete installed skill at', root)
+          assert len(re.findall(r'\*\*C\d{2}', (source / 'references/core-interview.md').read_text())) == 8
+          assert len(re.findall(r'\*\*D\d{2}', (source / 'references/deep-questions.md').read_text())) == 26
+          print('PASS: 34 questions and all seven references verified')
+          PY
